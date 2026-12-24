@@ -71,6 +71,7 @@ final class FileManager {
                 else { dialog.dismiss(); listener.open(f); }
             });
             row.setTextSize(Ui.files);
+            if (f.isFile()) { row.setText(f.getName()); Code.icon(row, f.getName()); }
             row.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
             row.setOnLongClickListener(v -> { actions(f); return true; });
         }

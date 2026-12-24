@@ -17,6 +17,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 import io.github.rosemoe.sora.widget.CodeEditor;
+import io.github.rosemoe.sora.widget.EditorSearcher;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula;
 
@@ -38,6 +41,7 @@ public class MainActivity extends Activity {
     private android.content.SharedPreferences prefs;
     private Termux termux;
     private Ollama ollama;
+    private FrameLayout drawer;
 
     String code() { return current.editor.getText().toString(); }
     String fileName() { return current.name; }
@@ -51,7 +55,8 @@ public class MainActivity extends Activity {
         termux = new Termux(this);
         ollama = new Ollama(this);
         build();
-        addTab(null, "untitled", "");
+        restore();
+        if (tabs.isEmpty()) addTab(null, "untitled", "");
     }
 
     private void build() {
@@ -70,22 +75,29 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
         root.addView(Ui.logo(this));
-        LinearLayout tools = row(root);
-        button(tools, "Files", v -> files());
-        button(tools, "Termux", v -> termux.show());
-        button(tools, "AI", v -> ollama.show());
-        button(tools, "New", v -> addTab(null, "untitled", ""));
-        button(tools, "Open", v -> pickFile());
-        button(tools, "Save", v -> save(current));
-        button(tools, "Undo", v -> current.editor.undo());
-        button(tools, "Redo", v -> current.editor.redo());
-        button(tools, "Close", v -> close(current));
-        button(tools, "Settings", v -> Settings.show(this, prefs, () -> {
+        LinearLayout head = new LinearLayout(this);
+        Ui.chip(head, "\u2630", false, v -> drawer.setVisibility(View.VISIBLE));
+        head.addView(Ui.logo(this));
+        root.addView(head);
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        item(menu, "Files", () -> files());
+        item(menu, "Terminal", () -> termux.show());
+        item(menu, "AI chat", () -> ollama.show());
+        item(menu, "New", () -> addTab(null, "untitled", ""));
+        item(menu, "Open", () -> pickFile());
+        item(menu, "Save", () -> save(current));
+        item(menu, "Undo", () -> current.editor.undo());
+        item(menu, "Redo", () -> current.editor.redo());
+        item(menu, "Find / Replace", () -> find());
+        item(menu, "Go to line", () -> goTo());
+        item(menu, "Close tab", () -> close(current));
+        item(menu, "Settings", () -> Settings.show(this, prefs, () -> {
             build();
             for (Tab t : tabs) style(t.editor);
             show(current);
         }));
-        button(tools, "About", v -> about());
+        item(menu, "About", () -> about());
         tabBar = row(root);
         root.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
         if (prefs.getBoolean("bar", true)) {
@@ -98,7 +110,20 @@ public class MainActivity extends Activity {
                 });
             }
         }
-        setContentView(root);
+        FrameLayout screen = new FrameLayout(this);
+        screen.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        screen.addView(root);
+        drawer = new FrameLayout(this);
+        drawer.setBackgroundColor(0x99000000);
+        drawer.setOnClickListener(v -> drawer.setVisibility(View.GONE));
+        ScrollView side = new ScrollView(this);
+        side.setBackgroundColor(Ui.BG);
+        side.setClickable(true);
+        side.addView(menu);
+        drawer.addView(side, new FrameLayout.LayoutParams(Ui.dp(this, 240), -1));
+        drawer.setVisibility(View.GONE);
+        screen.addView(drawer);
+        setContentView(screen);
     }
 
     private void style(CodeEditor e) {
@@ -116,6 +141,111 @@ public class MainActivity extends Activity {
             if (uri.equals(t.uri)) { show(t); return; }
         }
         addTab(uri, path.substring(path.lastIndexOf('/') + 1), text);
+    }
+
+    private void item(LinearLayout menu, String text, Runnable action) {
+        TextView t = Ui.chip(menu, text, false, v -> {
+            drawer.setVisibility(View.GONE);
+            action.run();
+        });
+        t.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private EditText field(LinearLayout page, String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine();
+        page.addView(e);
+        return e;
+    }
+
+    private void find() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        EditText what = field(page, "Find"), with = field(page, "Replace with");
+        CodeEditor editor = current.editor;
+        AlertDialog d = new AlertDialog.Builder(this).setView(page)
+                .setPositiveButton("Next", null).setNeutralButton("Replace all", null)
+                .setNegativeButton("Close", null).create();
+        d.setOnDismissListener(x -> editor.getSearcher().stopSearch());
+        d.show();
+        String[] last = {""};
+        Runnable search = () -> {
+            String q = what.getText().toString();
+            if (q.isEmpty() || q.equals(last[0])) return;
+            last[0] = q;
+            editor.getSearcher().search(q, new EditorSearcher.SearchOptions(true, false));
+        };
+        d.getButton(-1).setOnClickListener(v -> {
+            search.run();
+            if (!last[0].isEmpty()) editor.postDelayed(() -> editor.getSearcher().gotoNext(), 150);
+        });
+        d.getButton(-3).setOnClickListener(v -> {
+            search.run();
+            if (last[0].isEmpty()) return;
+            editor.postDelayed(() -> {
+                editor.getSearcher().replaceAll(with.getText().toString());
+                last[0] = "";
+            }, 300);
+        });
+    }
+
+    private void goTo() {
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        EditText line = field(page, "Line number");
+        line.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        new AlertDialog.Builder(this).setView(page).setPositiveButton("Go", (d, w) -> {
+            try {
+                int n = Integer.parseInt(line.getText().toString()) - 1;
+                current.editor.jumpToLine(Math.max(0, Math.min(n, current.editor.getText().getLineCount() - 1)));
+            } catch (NumberFormatException e) {
+                toast("Invalid number");
+            }
+        }).show();
+    }
+
+    // Keeps open tabs, including unsaved text, across restarts
+    @Override
+    protected void onPause() {
+        super.onPause();
+        try {
+            JSONArray all = new JSONArray();
+            for (Tab t : tabs) {
+                all.put(new JSONObject().put("uri", t.uri == null ? "" : t.uri.toString())
+                        .put("name", t.name).put("saved", t.saved).put("text", t.editor.getText().toString()));
+            }
+            File part = new File(getFilesDir(), "session.tmp");
+            try (OutputStream out = new FileOutputStream(part)) {
+                out.write(all.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            part.renameTo(new File(getFilesDir(), "session.json"));
+        } catch (Exception e) {
+            toast("Session not saved");
+        }
+    }
+
+    private void restore() {
+        try (DataInputStream in = new DataInputStream(openFileInput("session.json"))) {
+            byte[] bytes = new byte[in.available()];
+            in.readFully(bytes);
+            JSONArray all = new JSONArray(new String(bytes, StandardCharsets.UTF_8));
+            for (int i = 0; i < all.length(); i++) {
+                JSONObject o = all.getJSONObject(i);
+                String u = o.getString("uri");
+                addTab(u.isEmpty() ? null : Uri.parse(u), o.getString("name"), o.getString("text"));
+                current.saved = o.getString("saved");
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void keep(Uri uri) {
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (SecurityException ignored) {
+        }
     }
 
     private LinearLayout row(LinearLayout parent) {
@@ -145,6 +275,7 @@ public class MainActivity extends Activity {
         c.setColor(EditorColorScheme.TEXT_NORMAL, Ui.TEXT);
         c.setColor(EditorColorScheme.SELECTION_INSERT, Ui.CYAN);
         c.setColor(EditorColorScheme.SELECTION_HANDLE, Ui.PURPLE);
+        Code.colors(c);
         t.editor.setColorScheme(c);
         style(t.editor);
         t.editor.setText(text);
@@ -159,7 +290,11 @@ public class MainActivity extends Activity {
         for (Tab x : tabs) x.editor.setVisibility(x == t ? View.VISIBLE : View.GONE);
         tabBar.removeAllViews();
         for (Tab x : tabs) {
-            Ui.chip(tabBar, x.name, x == t, v -> show(x));
+            Code.icon(Ui.chip(tabBar, x.name, x == t, v -> show(x)), x.name);
+            if (!x.name.equals(x.editor.getTag())) {
+                x.editor.setTag(x.name);
+                x.editor.setEditorLanguage(Code.language(x.name));
+            }
         }
         t.editor.requestFocus();
     }
@@ -222,6 +357,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        keep(uri);
         if (request == CREATE && saving != null) {
             saving.uri = uri;
             saving.name = nameOf(uri);
@@ -315,6 +451,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (drawer.getVisibility() == View.VISIBLE) {
+            drawer.setVisibility(View.GONE);
+            return;
+        }
         for (Tab t : tabs) {
             if (t.changed()) {
                 confirm("Exit without saving?", this::finish);
