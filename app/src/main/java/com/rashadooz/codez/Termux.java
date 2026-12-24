@@ -73,6 +73,21 @@ final class Termux {
         });
     }
 
+    private void setup() {
+        String cmd = "mkdir -p ~/.termux\necho \"allow-external-apps=true\" >> ~/.termux/termux.properties\ntermux-reload-settings";
+        new android.app.AlertDialog.Builder(activity).setTitle("Set up the terminal")
+                .setMessage("Run this once in Termux:\n\n" + cmd)
+                .setPositiveButton("Copy and open Termux", (d, w) -> {
+                    ((ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE))
+                            .setPrimaryClip(ClipData.newPlainText("setup", cmd + "\n"));
+                    activity.getSharedPreferences("codez", 0).edit().putBoolean("setup", true).apply();
+                    Intent i = activity.getPackageManager().getLaunchIntentForPackage("com.termux");
+                    if (i != null) activity.startActivity(i);
+                    else toast("Termux is not installed");
+                })
+                .setNegativeButton("Later", null).show();
+    }
+
     void show() {
         LinearLayout page = new LinearLayout(activity);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -95,18 +110,26 @@ final class Termux {
         LinearLayout bar = new LinearLayout(activity);
         page.addView(bar);
         Dialog dialog = new Dialog(activity, android.R.style.Theme_DeviceDefault_NoActionBar);
-        Ui.chip(bar, "Run", true, v -> {
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        Runnable submit = () -> {
             String cmd = input.getText().toString().trim();
             input.setText("");
             if (cmd.startsWith("open ")) open(cmd.substring(5).trim(), dialog);
             else run(cmd);
+        };
+        input.setOnEditorActionListener((v, id, key) -> {
+            if (key == null || key.getAction() == android.view.KeyEvent.ACTION_DOWN) submit.run();
+            return true;
         });
+        Ui.chip(bar, "Run", true, v -> submit.run());
+        Ui.chip(bar, "Setup", false, v -> setup());
         Ui.chip(bar, "ls", false, v -> run("ls -lah"));
         Ui.chip(bar, "Clear", false, v -> { log = ""; output.setText(log); });
         Ui.chip(bar, "Close", false, v -> dialog.dismiss());
         output.setText(log);
         dialog.setContentView(page);
         dialog.show();
+        if (!activity.getSharedPreferences("codez", 0).getBoolean("setup", false)) setup();
     }
 
     private void run(String cmd) {

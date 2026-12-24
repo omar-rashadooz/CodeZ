@@ -37,6 +37,11 @@ public class MainActivity extends Activity {
     private FrameLayout area;
     private android.content.SharedPreferences prefs;
     private Termux termux;
+    private Ollama ollama;
+
+    String code() { return current.editor.getText().toString(); }
+    String fileName() { return current.name; }
+    void insert(String text) { current.editor.insertText(text, text.length()); }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -44,6 +49,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("codez", 0);
         area = new FrameLayout(this);
         termux = new Termux(this);
+        ollama = new Ollama(this);
         build();
         addTab(null, "untitled", "");
     }
@@ -67,6 +73,7 @@ public class MainActivity extends Activity {
         LinearLayout tools = row(root);
         button(tools, "Files", v -> files());
         button(tools, "Termux", v -> termux.show());
+        button(tools, "AI", v -> ollama.show());
         button(tools, "New", v -> addTab(null, "untitled", ""));
         button(tools, "Open", v -> pickFile());
         button(tools, "Save", v -> save(current));
