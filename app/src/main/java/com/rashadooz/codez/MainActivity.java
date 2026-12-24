@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 import io.github.rosemoe.sora.widget.CodeEditor;
+import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula;
 
 public class MainActivity extends Activity {
@@ -40,10 +41,14 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(30, 30, 30));
+        root.setBackgroundColor(Ui.BG);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
 
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
+        root.addView(Ui.logo(this));
         LinearLayout tools = row(root);
+        button(tools, "Files", v -> files());
         button(tools, "New", v -> addTab(null, "untitled", ""));
         button(tools, "Open", v -> pickFile());
         button(tools, "Save", v -> save(current));
@@ -76,16 +81,8 @@ public class MainActivity extends Activity {
         return line;
     }
 
-    private Button button(LinearLayout parent, String text, View.OnClickListener action) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setFocusable(false);
-        b.setOnClickListener(action);
-        parent.addView(b);
-        return b;
+    private TextView button(LinearLayout parent, String text, View.OnClickListener action) {
+        return Ui.chip(parent, text, false, action);
     }
 
     private void addTab(Uri uri, String name, String text) {
@@ -93,7 +90,17 @@ public class MainActivity extends Activity {
         t.uri = uri;
         t.name = name;
         t.editor = new CodeEditor(this);
-        t.editor.setColorScheme(new SchemeDarcula());
+        SchemeDarcula c = new SchemeDarcula();
+        c.setColor(EditorColorScheme.WHOLE_BACKGROUND, Ui.BG);
+        c.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND, Ui.BG);
+        c.setColor(EditorColorScheme.LINE_NUMBER, 0xFF58658F);
+        c.setColor(EditorColorScheme.LINE_NUMBER_CURRENT, Ui.CYAN);
+        c.setColor(EditorColorScheme.LINE_DIVIDER, Ui.PURPLE);
+        c.setColor(EditorColorScheme.CURRENT_LINE, Ui.PANEL);
+        c.setColor(EditorColorScheme.TEXT_NORMAL, Ui.TEXT);
+        c.setColor(EditorColorScheme.SELECTION_INSERT, Ui.CYAN);
+        c.setColor(EditorColorScheme.SELECTION_HANDLE, Ui.PURPLE);
+        t.editor.setColorScheme(c);
         t.editor.setTypefaceText(Typeface.MONOSPACE);
         t.editor.setTextSize(14);
         t.editor.setText(text);
@@ -108,8 +115,7 @@ public class MainActivity extends Activity {
         for (Tab x : tabs) x.editor.setVisibility(x == t ? View.VISIBLE : View.GONE);
         tabBar.removeAllViews();
         for (Tab x : tabs) {
-            Button b = button(tabBar, x.name, v -> show(x));
-            b.setAlpha(x == t ? 1f : 0.5f);
+            Ui.chip(tabBar, x.name, x == t, v -> show(x));
         }
         t.editor.requestFocus();
     }
@@ -171,6 +177,14 @@ public class MainActivity extends Activity {
             save(saving);
             show(saving);
         } else if (request == OPEN) {
+            openUri(uri);
+        }
+    }
+
+    private void openUri(Uri uri) {
+        for (Tab t : tabs) {
+            if (uri.equals(t.uri)) { show(t); return; }
+        }
             try (InputStream in = getContentResolver().openInputStream(uri)) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 byte[] buffer = new byte[8192];
@@ -179,11 +193,43 @@ public class MainActivity extends Activity {
                     bytes.write(buffer, 0, n);
                     if (bytes.size() > MAX_BYTES) throw new IOException("File is larger than 2 MB");
                 }
-                addTab(uri, nameOf(uri), new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+                addTab(uri, uri.getScheme().equals("file") ? uri.getLastPathSegment() : nameOf(uri), new String(bytes.toByteArray(), StandardCharsets.UTF_8));
             } catch (Exception e) {
                 toast("Open failed: " + e.getMessage());
             }
+    }
+
+    private void files() {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            if (!android.os.Environment.isExternalStorageManager()) {
+                toast("Allow file access for CodeZ, then tap Files again");
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                return;
+            }
+        } else if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != 0) {
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 3);
+            return;
         }
+        new FileManager(this, new FileManager.Listener() {
+            public void open(File file) { openUri(Uri.fromFile(file)); }
+            public void moved(File from, File to) {
+                String old = from.getAbsolutePath();
+                for (Tab t : tabs) {
+                    if (t.uri == null || !"file".equals(t.uri.getScheme())) continue;
+                    String p = t.uri.getPath();
+                    if (!p.equals(old) && !p.startsWith(old + "/")) continue;
+                    if (to == null) {
+                        t.uri = null;
+                        t.saved = "";
+                    } else {
+                        t.uri = Uri.fromFile(new File(to.getAbsolutePath() + p.substring(old.length())));
+                        t.name = t.uri.getLastPathSegment();
+                    }
+                }
+                show(current);
+            }
+        }).show();
     }
 
     private String nameOf(Uri uri) {
