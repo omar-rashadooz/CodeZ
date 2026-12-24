@@ -70,6 +70,7 @@ final class FileManager {
                 if (f.isDirectory()) { dir = f; refresh(); }
                 else { dialog.dismiss(); listener.open(f); }
             });
+            row.setTextSize(Ui.files);
             row.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
             row.setOnLongClickListener(v -> { actions(f); return true; });
         }

@@ -14,6 +14,9 @@ final class Ui {
     static final int BG = 0xFF090D18, PANEL = 0xFF111729, LINE = 0xFF27304D,
             CYAN = 0xFF22D3EE, PURPLE = 0xFFC44DFF, TEXT = 0xFFE6EDFF;
 
+    static float size = 14, files = 14;
+    static Typeface font = Typeface.MONOSPACE;
+
     static int dp(Context c, int v) {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
@@ -23,8 +26,9 @@ final class Ui {
         TextView t = new TextView(c);
         t.setText(text);
         t.setTextColor(active ? Color.WHITE : TEXT);
-        t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        t.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
+        t.setTypeface(font, Typeface.BOLD);
+        t.setTextSize(size);
+        t.setPadding(dp(c, (int) size), dp(c, (int) (size * 0.65f)), dp(c, (int) size), dp(c, (int) (size * 0.65f)));
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 active ? new int[]{0xFF0E7490, 0xFF7E22CE} : new int[]{PANEL, PANEL});
         bg.setCornerRadius(dp(c, 10));

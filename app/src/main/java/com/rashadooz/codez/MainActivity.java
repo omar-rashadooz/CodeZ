@@ -35,42 +35,80 @@ public class MainActivity extends Activity {
     private Tab current, saving;
     private LinearLayout tabBar;
     private FrameLayout area;
+    private android.content.SharedPreferences prefs;
+    private Termux termux;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        prefs = getSharedPreferences("codez", 0);
+        area = new FrameLayout(this);
+        termux = new Termux(this);
+        build();
+        addTab(null, "untitled", "");
+    }
+
+    private void build() {
+        Ui.size = prefs.getInt("ui", 14);
+        Ui.files = prefs.getInt("files", 14);
+        Ui.font = Typeface.MONOSPACE;
+        if (prefs.getBoolean("mint", true)) {
+            try { Ui.font = Typeface.createFromAsset(getAssets(), "fonts/DejaVuSansMono.ttf"); }
+            catch (Exception e) { toast("Mint font missing"); }
+        }
+        if (area.getParent() != null) ((android.view.ViewGroup) area.getParent()).removeView(area);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BG);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
         root.addView(Ui.logo(this));
         LinearLayout tools = row(root);
         button(tools, "Files", v -> files());
+        button(tools, "Termux", v -> termux.show());
         button(tools, "New", v -> addTab(null, "untitled", ""));
         button(tools, "Open", v -> pickFile());
         button(tools, "Save", v -> save(current));
         button(tools, "Undo", v -> current.editor.undo());
         button(tools, "Redo", v -> current.editor.redo());
         button(tools, "Close", v -> close(current));
+        button(tools, "Settings", v -> Settings.show(this, prefs, () -> {
+            build();
+            for (Tab t : tabs) style(t.editor);
+            show(current);
+        }));
         button(tools, "About", v -> about());
-
         tabBar = row(root);
-        area = new FrameLayout(this);
         root.addView(area, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        LinearLayout symbols = row(root);
-        String[] keys = {"Tab", "{", "}", "(", ")", "[", "]", "<", ">", ";", ":", "\"", "'",
-                "=", "+", "-", "*", "/", "\\", "|", "&", "!", "#", "_", "."};
-        for (String k : keys) {
-            String text = k.equals("Tab") ? "    " : k;
-            button(symbols, k, v -> current.editor.insertText(text, text.length()));
+        if (prefs.getBoolean("bar", true)) {
+            LinearLayout symbols = row(root);
+            for (String k : prefs.getString("keys", Settings.KEYS).trim().split("\\s+")) {
+                button(symbols, k, v -> {
+                    String text = k;
+                    if (k.equals("Tab")) text = new String(new char[current.editor.getTabWidth()]).replace('\0', ' ');
+                    current.editor.insertText(text, text.length());
+                });
+            }
         }
-
         setContentView(root);
-        addTab(null, "untitled", "");
+    }
+
+    private void style(CodeEditor e) {
+        e.setTypefaceText(Ui.font);
+        e.setTypefaceLineNumber(Ui.font);
+        e.setTextSize(prefs.getInt("text", 14));
+        e.setTabWidth(prefs.getInt("tab", 4));
+        e.setWordwrap(prefs.getBoolean("wrap", false));
+        e.setLineNumberEnabled(prefs.getBoolean("lines", true));
+    }
+
+    void openTermux(String path, String text) {
+        Uri uri = Uri.fromParts("termux", path, null);
+        for (Tab t : tabs) {
+            if (uri.equals(t.uri)) { show(t); return; }
+        }
+        addTab(uri, path.substring(path.lastIndexOf('/') + 1), text);
     }
 
     private LinearLayout row(LinearLayout parent) {
@@ -101,8 +139,7 @@ public class MainActivity extends Activity {
         c.setColor(EditorColorScheme.SELECTION_INSERT, Ui.CYAN);
         c.setColor(EditorColorScheme.SELECTION_HANDLE, Ui.PURPLE);
         t.editor.setColorScheme(c);
-        t.editor.setTypefaceText(Typeface.MONOSPACE);
-        t.editor.setTextSize(14);
+        style(t.editor);
         t.editor.setText(text);
         t.saved = t.editor.getText().toString();
         tabs.add(t);
@@ -157,6 +194,13 @@ public class MainActivity extends Activity {
             return;
         }
         String text = t.editor.getText().toString();
+        if ("termux".equals(t.uri.getScheme())) {
+            termux.write(t.uri.getSchemeSpecificPart(), text, () -> {
+                t.saved = text;
+                toast("Saved");
+            });
+            return;
+        }
         try (OutputStream out = getContentResolver().openOutputStream(t.uri, "wt")) {
             out.write(text.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
