@@ -6,9 +6,19 @@ android {
         applicationId 'com.rashadooz.codez'
         minSdk 24
         targetSdk 34
-        versionCode 1
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
         versionName '0.1'
     }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'missing.p12')
+            storePassword System.getenv('KEY_PASS')
+            keyAlias 'codez'
+            keyPassword System.getenv('KEY_PASS')
+            storeType 'PKCS12'
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
