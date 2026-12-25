@@ -40,7 +40,7 @@ final class Termux {
         else activity.registerReceiver(receiver, filter);
     }
 
-    private void exec(String script, String arg, String stdin, Result result) {
+    void exec(String script, String arg, String stdin, Result result) {
         if (activity.checkSelfPermission(PERMISSION) != 0) {
             activity.requestPermissions(new String[]{PERMISSION}, 4);
             toast("Allow the permission, then try again");

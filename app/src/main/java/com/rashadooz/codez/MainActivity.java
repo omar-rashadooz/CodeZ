@@ -83,6 +83,7 @@ public class MainActivity extends Activity {
         menu.setOrientation(LinearLayout.VERTICAL);
         item(menu, "Files", () -> files());
         item(menu, "Terminal", () -> termux.show());
+        item(menu, "Git", () -> new Git(this, termux).show());
         item(menu, "AI chat", () -> ollama.show());
         item(menu, "New", () -> addTab(null, "untitled", ""));
         item(menu, "Open", () -> pickFile());
